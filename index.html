@@ -4643,7 +4643,7 @@ outgoingLight=mix(outgoingLight,vec3(.056,.21,.14),smoothstep(.45,1.7,k)*.76)*(.
             pt-=off*pull*.36;
             float over=side*pt.x-12.8;
             if(over>0.) pt.x-=side*over*.22;
-            if(origin.y>0.){float r7tail=1.05-pt.y;if(r7tail>0.){pt.y+=r7tail*.9;pt.x+=side*r7tail*.5;}}/*r7tail*/return pt;
+            return pt;
         }
 
         void main() {
@@ -4824,45 +4824,258 @@ r7late.forEach((d,i)=>{if(i%5===4)r7cloneHazard(r7blowSrc,"blow",d,i%2?2.25:-2.2
 /* --- anglerfish: waits at the kelp edge, lure flares as a warning, then lunges across the lane --- */
 function r7anglerModel(){
 let g=wt(xt),body=wt(g);
-let skin=new xe.MeshStandardMaterial({color:6042184,roughness:.78,metalness:.04});
-skin.onBeforeCompile=n=>{n.vertexShader="varying vec3 r7p;\n"+n.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nr7p=position;");
-n.fragmentShader="varying vec3 r7p;\n"+n.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
-{vec3 q=r7p*3.1;q+=.35*sin(q.yzx*1.7);vec2 c=q.xy+q.z*.37;float d=4.,e=4.;
-for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 gg=floor(c)+vec2(float(i),float(j));vec2 pp=gg+.5+.3*sin(vec2(dot(gg,vec2(27.,57.)),dot(gg,vec2(61.,33.))))-c;float l=length(pp);e=min(e,max(l,d));d=min(l,d);}
-float spot=1.-smoothstep(.05,.13,d);float ring=smoothstep(.2,.27,e-d)*(1.-smoothstep(.3,.36,e-d));
-diffuseColor.rgb*=.78+.22*sin(r7p.x*41.+sin(r7p.z*33.))*sin(r7p.y*37.+r7p.z*21.);
-diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.25,.2),spot*.75);
-diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.5,.36),ring*.35);
-diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.42,.36),smoothstep(-.1,-.75,r7p.y)*.55);}`)};
-skin.customProgramCacheKey=()=>"r7angler";
-let bg=new xe.SphereGeometry(1,48,32),bp=bg.attributes.position;
-for(let i=0;i<bp.count;i++){let x=bp.getX(i),y=bp.getY(i),z=bp.getZ(i);let front=lo(-.2,1,z);bp.setXYZ(i,x*(1-.18*front*front),y*(1-.08*front)+.05*front,z)}
-bg.computeVertexNormals();
-let bm=qt(body,bg,skin);bm.scale.set(1.02,.92,1.28);
-let jaw=wt(body,0,-.36,.62);jaw.rotation.x=.42;
-let jg=new xe.SphereGeometry(1,32,18,0,Gi,ut*.5,ut*.5);let jm=qt(jaw,jg,skin);jm.scale.set(.86,.5,.92);jm.position.z=.18;
-let mouth=qt(body,new xe.SphereGeometry(1,24,14),new xe.MeshStandardMaterial({color:1708042,roughness:.9}),0,-.2,.98);mouth.scale.set(.7,.34,.42);
-let toothMat=new xe.MeshStandardMaterial({color:16774616,roughness:.35});
-let tg=new xe.ConeGeometry(.045,.26,6);
-let upper=new xe.InstancedMesh(tg,toothMat,11);
-for(let k=0;k<11;k++){let a=-1.2+k*2.4/10;zi.position.set(Math.sin(a)*.64,-.12,1.0+Math.cos(a)*.22);zi.rotation.set(ut+.25*Math.cos(a),0,-Math.sin(a)*.3);zi.scale.set(1,.8+((k*7)%3)*.2,1);zi.updateMatrix();upper.setMatrixAt(k,zi.matrix)}
-body.add(upper);
-let lower=new xe.InstancedMesh(tg,toothMat,9);
-for(let k=0;k<9;k++){let a=-1.1+k*2.2/8;zi.position.set(Math.sin(a)*.6,.2,.62+Math.cos(a)*.2);zi.rotation.set(-.2,0,Math.sin(a)*.3);zi.scale.set(.9,.8,1);zi.updateMatrix();lower.setMatrixAt(k,zi.matrix)}
-jaw.add(lower);
-for(let s of[-1,1])Kc(body,s,.5,.42,.72,.13);
-Vi(body,2762022,.035,[0,.78,.55],[.05,1.42,.95],[.02,1.62,1.55],[-.02,1.36,1.98]);
-let lure=qt(body,new xe.SphereGeometry(.15,20,14),new xe.MeshStandardMaterial({color:13172735,emissive:4518399,emissiveIntensity:2.2,roughness:.3}),-.02,1.3,2.02);
-let glow=mo(body,2.6,6750207);glow.position.set(-.02,1.3,2.02);
-let glow2=mo(body,1.1,13697023);glow2.position.copy(glow.position);
+const V=(x,y,z)=>new xe.Vector3(x,y,z);
+const geo=(pos,idx)=>{let q=new xe.BufferGeometry();q.setAttribute("position",new xe.Float32BufferAttribute(pos,3));q.setIndex(idx);q.computeVertexNormals();return q};
+const mix=(a,b,u)=>a+(b-a)*u;
+function profile(keys,z){
+ let i=0;while(i<keys.length-2&&z>keys[i+1][0])i++;
+ let p0=keys[Math.max(0,i-1)],p1=keys[i],p2=keys[i+1],p3=keys[Math.min(keys.length-1,i+2)];
+ let u=Math.max(0,Math.min(1,(z-p1[0])/(p2[0]-p1[0])));
+ return [1,2,3].map(k=>{
+   let m1=(p2[k]-p0[k])/(p2[0]-p0[0])*(p2[0]-p1[0]);
+   let m2=(p3[k]-p1[k])/(p3[0]-p1[0])*(p2[0]-p1[0]);
+   return (2*u*u*u-3*u*u+1)*p1[k]+(u*u*u-2*u*u+u)*m1+(-2*u*u*u+3*u*u)*p2[k]+(u*u*u-u*u)*m2;
+ });
+}
+function rimSkin(key,base,fin){
+ let mat=new xe.MeshStandardMaterial({color:base,roughness:fin?.52:.46,metalness:.08,side:xe.DoubleSide,transparent:!!fin,opacity:fin?.88:1});
+ mat.onBeforeCompile=n=>{
+  n.vertexShader=("varying vec3 r7p;varying vec3 r7n;varying vec3 r7v; "+String.fromCharCode(10))+n.vertexShader.replace("#include <project_vertex>",("#include <project_vertex>"+String.fromCharCode(10)+"r7p=position;r7n=normalize(normalMatrix*normal);r7v=-mvPosition.xyz;"));
+  n.fragmentShader=("varying vec3 r7p;varying vec3 r7n;varying vec3 r7v; "+String.fromCharCode(10))+n.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+{vec3 q=r7p;
+float n1=sin(q.z*4.2+sin(q.y*3.7+q.x*2.1)*1.6+q.x*2.3);
+float n2=sin(q.y*6.1-q.z*3.4+sin(q.x*5.3+q.z*2.7)*1.8);
+float mot=.5+.5*(n1*.62+n2*.38);
+diffuseColor.rgb*=.80+.32*mot;
+diffuseColor.rgb+=vec3(.008,.018,.022)*smoothstep(.1,-.65,q.y);}`)
+  .replace("#include <opaque_fragment>",`{float rim=pow(1.-abs(dot(normalize(r7n),normalize(r7v))),2.6);
+outgoingLight+=vec3(.045,.15,.18)*rim+diffuseColor.rgb*.22;}
+#include <opaque_fragment>`);
+ };
+ mat.customProgramCacheKey=()=>key;
+ return mat;
+}
+let skin=rimSkin("r7anglerB",0x293c49,false);
+let finMat=rimSkin("r7anglerFinB",0x3c6875,true);
+let rayMat=rimSkin("r7anglerRayB",0x527d86,false);
+let lipMat=rimSkin("r7anglerLipB",0x344959,false);
+let dark=new xe.MeshBasicMaterial({color:0x08060e,side:xe.DoubleSide});
+let throat=new xe.MeshBasicMaterial({color:0x190b19,side:xe.DoubleSide});
+
+// One continuous body: broad head, recessed mouth beneath the snout, narrow tail stalk.
+const keys=[
+[-1.52,.02,.03,-.03],
+[-1.43,.11,.15,-.13],
+[-1.17,.19,.28,-.23],
+[-.82,.34,.47,-.38],
+[-.43,.55,.68,-.54],
+[-.04,.74,.83,-.66],
+[.20,.83,.88,-.64],
+[.34,.86,.89,-.43],
+[.46,.86,.87,-.10],
+[.62,.82,.81,.00],
+[.83,.72,.66,.05],
+[1.00,.54,.46,.08],
+[1.11,.29,.27,.10],
+[1.16,.01,.13,.12]
+];
+{
+let pos=[],idx=[],N=90,M=48;
+for(let i=0;i<=N;i++){
+ let z=mix(keys[0][0],keys[keys.length-1][0],i/N);
+ let [w,top,bot]=profile(keys,z);w=Math.max(.006,w);
+ if(bot>top-.008)bot=top-.008;
+ for(let j=0;j<=M;j++){
+  let a=j/M*Math.PI*2,c=Math.cos(a),s=Math.sin(a);
+  let x=Math.sign(c)*Math.pow(Math.abs(c),.88)*w;
+  let y=s>=0?(top+bot)*.5+(top-bot)*.5*s:(top+bot)*.5+(top-bot)*.5*s;
+  pos.push(x,y,z);
+ }
+}
+for(let i=0;i<N;i++)for(let j=0;j<M;j++){
+ let a=i*(M+1)+j,b=a+1,c=a+M+1,d=c+1;
+ idx.push(a,b,c,b,d,c);
+}
+let bg=geo(pos,idx),nor=bg.attributes.normal;
+for(let i=0;i<=N;i++){let a=i*(M+1),b=a+M;let n=V(nor.getX(a)+nor.getX(b),nor.getY(a)+nor.getY(b),nor.getZ(a)+nor.getZ(b)).normalize();nor.setXYZ(a,n.x,n.y,n.z);nor.setXYZ(b,n.x,n.y,n.z)}
+qt(body,bg,skin);
+}
+
+// U-shaped mouth outlines, from the left corner around the front to the right corner.
+function upperPoint(a){let z=.25+.80*Math.cos(a);if(Math.cos(a)<0)z=.25+.50*Math.cos(a);let [w,top,bot]=profile(keys,z);let x=Math.sin(a)*w*.99;let side=Math.pow(Math.abs(a)/1.72,4);let y=bot+.035;if(side>0)y=y*(1-side)+(-.10)*side;return V(x,y,z)}
+function lowerPoint(a){return V(Math.sin(a)*.90,-.39+.10*Math.pow(Math.abs(a)/1.72,1.4)+.04*Math.cos(a),.27+Math.cos(a)*.98)}
+const A=1.72;
+function tube(parent,pts,r,mat){return qt(parent,new xe.TubeGeometry(new xe.CatmullRomCurve3(pts),Math.max(12,pts.length*2),r,7,false),mat)}
+let up=[],low=[];
+for(let k=0;k<=24;k++){let a=-A+2*A*k/24;up.push(upperPoint(a));low.push(lowerPoint(a))}
+tube(body,up,.055,lipMat);
+
+// Dark inner mouth, recessed behind the teeth.
+{
+let pos=[],idx=[],N=32,M=12;
+for(let i=0;i<=N;i++){
+ let a=-A+2*A*i/N,u=upperPoint(a),l=lowerPoint(a);
+ for(let j=0;j<=M;j++){
+  let v=j/M,p=u.clone().lerp(l,v);
+  let recess=Math.sin(v*Math.PI);
+  p.x*=.94-.30*recess;
+  p.z=.20+(p.z-.20)*(.94-.43*recess);
+  pos.push(p.x,p.y,p.z);
+ }
+}
+for(let i=0;i<N;i++)for(let j=0;j<M;j++){let a=i*(M+1)+j,b=a+1,c=a+M+1,d=c+1;idx.push(a,c,b,b,c,d)}
+// Close the underside of the dark cavity so no gap shows from below.
+qt(body,geo(pos,idx),dark);
+let cap=qt(body,new xe.SphereGeometry(1,32,20),dark,0,-.25,.43);cap.scale.set(.74,.30,.66);
+}
+
+// Lower jaw: a broad scoop that projects beyond the upper lip.
+const hinge=V(0,-.36,.12);
+let jaw=wt(body,hinge.x,hinge.y,hinge.z);
+let jawMesh=wt(jaw,-hinge.x,-hinge.y,-hinge.z);
+{
+let pos=[],idx=[],N=40,M=16;
+for(let i=0;i<=N;i++){
+ let a=-A+2*A*i/N,l=lowerPoint(a);
+ for(let j=0;j<=M;j++){
+  let v=j/M;
+  // Outer jaw curves down from the lip and back underneath toward the throat.
+  let outer=Math.sin(v*Math.PI*.5);
+  let x=l.x*Math.cos(v*Math.PI*.5);
+  let z=mix(l.z,.0,Math.pow(v,1.35));
+  let y=l.y-.34*Math.pow(Math.sin(Math.min(1,v*1.15)*Math.PI*.5),1.2);
+  if(v>.65){y=mix(y,-.60,(v-.65)/.35)}
+  pos.push(x+(outer*0),y,z);
+ }
+}
+for(let i=0;i<N;i++)for(let j=0;j<M;j++){let a=i*(M+1)+j,b=a+1,c=a+M+1,d=c+1;idx.push(a,b,c,b,d,c)}
+qt(jawMesh,geo(pos,idx),skin);
+// Inner floor of the mouth.
+let fp=[0,-.43,.25],fi=[];
+for(let k=0;k<=32;k++){let p=lowerPoint(-A+2*A*k/32);fp.push(p.x*.97,p.y-.025,p.z);if(k<32)fi.push(0,k+1,k+2)}
+qt(jawMesh,geo(fp,fi),throat);
+tube(jawMesh,low,.068,lipMat);
+}
+
+// Instanced curved needles.
+function needleGeometry(){
+ let pos=[],idx=[],N=8,M=6;
+ for(let i=0;i<=N;i++){
+  let h=i/N,r=Math.pow(1-h,1.05)*.072+.001;
+  for(let j=0;j<=M;j++){let a=j/M*Math.PI*2;pos.push(Math.cos(a)*r,h,Math.sin(a)*r-.20*h*h)}
+ }
+ for(let i=0;i<N;i++)for(let j=0;j<M;j++){let a=i*(M+1)+j,b=a+1,c=a+M+1,d=c+1;idx.push(a,c,b,b,c,d)}
+ return geo(pos,idx);
+}
+let teethGeo=needleGeometry();
+let toothMat=new xe.MeshStandardMaterial({color:0xe9e2c8,emissive:0x4a4638,roughness:.32,metalness:0,side:xe.DoubleSide});
+function teeth(parent,count,upper){
+ let inst=new xe.InstancedMesh(teethGeo,toothMat,count);
+ for(let k=0;k<count;k++){
+  let u=(k+.5)/count,a=-1.48+2.96*u;
+  let p=upper?upperPoint(a):lowerPoint(a);
+  let len=(upper?.20:.29)*( .78+.30*((k*5+2)%4)/3 )*(1-.25*Math.abs(a)/1.48);
+  let dir=upper?V(-Math.sin(a)*.18,-1,-.10):V(-Math.sin(a)*.16,1,.10);
+  zi.position.set(p.x*.98,p.y+(upper?-.015:.015),p.z);
+  zi.quaternion.setFromUnitVectors(V(0,1,0),dir.normalize());
+  zi.scale.set(upper?.85:1,len,upper?.85:1);
+  zi.updateMatrix();inst.setMatrixAt(k,zi.matrix);
+ }
+ zi.rotation.set(0,0,0);zi.quaternion.identity();zi.scale.set(1,1,1);
+ parent.add(inst);return inst;
+}
+teeth(body,13,true);
+teeth(jawMesh,15,false);
+
+// Small eyes high on the sides of the head, with a bright glint.
+let socketMat=new xe.MeshStandardMaterial({color:0x152733,roughness:.5});
+let irisMat=new xe.MeshStandardMaterial({color:0xb8c9a5,emissive:0x526b50,roughness:.22});
+let pupilMat=new xe.MeshStandardMaterial({color:0x030507,roughness:.12});
+let glintMat=new xe.MeshBasicMaterial({color:0xf4ffff});
+let eyeGeo=new xe.SphereGeometry(1,20,14);
+for(let s of[-1,1]){
+ let eye=wt(body,s*.765,.48,.57);
+ let dir=V(s*.82,.18,.54).normalize();
+ eye.quaternion.setFromUnitVectors(V(0,0,1),dir);
+ let add=(mat,z,x,y,sx,sy,sz)=>{let m=qt(eye,eyeGeo,mat,x,y,z);m.scale.set(sx,sy,sz);return m};
+ add(socketMat,-.015,0,0,.155,.135,.10);
+ add(irisMat,.055,0,0,.108,.103,.065);
+ add(pupilMat,.108,0,0,.063,.078,.025);
+ add(glintMat,.134,-.025,.034,.027,.027,.012);
+ // Gill opening on the flank.
+ let gill=[];
+ for(let k=0;k<=10;k++){
+  let u=k/10,y=.42-u*.87;
+  let z=-.19-.10*Math.sin(u*Math.PI);
+  let [w,top,bot]=profile(keys,z);
+  let yy=(y-(top+bot)*.5)/((top-bot)*.5);
+  let x=Math.sqrt(Math.max(0,1-yy*yy))*w;
+  gill.push(V(s*(x+.018),y,z));
+ }
+ tube(body,gill,.018,dark);
+}
+
+// Forehead stalk and bioluminescent esca.
+{
+let curve=new xe.CatmullRomCurve3([[0,.79,.43],[0,1.10,.57],[0,1.39,.88],[0,1.48,1.23],[0,1.34,1.51],[0,1.18,1.59]].map(p=>V(...p)));
+let sg=new xe.TubeGeometry(curve,40,.032,10,false),sp=sg.attributes.position;
+for(let c=0;c<=40;c++){
+ let center=curve.getPointAt(c/40),factor=1.45-1.0*c/40;
+ for(let j=0;j<=10;j++){let k=c*11+j;sp.setXYZ(k,center.x+(sp.getX(k)-center.x)*factor,center.y+(sp.getY(k)-center.y)*factor,center.z+(sp.getZ(k)-center.z)*factor)}
+}
+sg.computeVertexNormals();qt(body,sg,rayMat);
+}
+let lure=qt(body,new xe.SphereGeometry(1,24,18),new xe.MeshStandardMaterial({color:0xcffff5,emissive:0x55f4df,emissiveIntensity:2.4,roughness:.2}),0,1.08,1.60);
+lure.scale.set(.135,.18,.135);
+let glow=mo(body,2.0,0x54f5e4);glow.position.copy(lure.position);
+let glow2=mo(body,.65,0xd9fff8);glow2.position.copy(lure.position);
+
+// Finned membranes with instanced rays.
+function makeFan(parent,root,edge,count,membrane=finMat){
+ let pos=[root.x,root.y,root.z],idx=[];
+ const N=48,M=6;
+ pos.length=0;
+ for(let i=0;i<=N;i++){
+  let u=-1+2*i/N,e=edge(u);
+  for(let j=0;j<=M;j++){
+   let v=j/M,p=root.clone().lerp(e,v);
+   pos.push(p.x,p.y,p.z);
+  }
+ }
+ for(let i=0;i<N;i++)for(let j=0;j<M;j++){let a=i*(M+1)+j,b=a+1,c=a+M+1,d=c+1;idx.push(a,c,b,b,c,d)}
+ qt(parent,geo(pos,idx),membrane);
+ let rayGeo=new xe.CylinderGeometry(.35,1,1,5);rayGeo.translate(0,.5,0);
+ let rays=new xe.InstancedMesh(rayGeo,rayMat,count);
+ for(let k=0;k<count;k++){
+  let e=edge(-1+2*k/(count-1)),d=e.clone().sub(root),len=d.length();
+  zi.position.copy(root);zi.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());
+  zi.scale.set(.017,len,.017);zi.updateMatrix();rays.setMatrixAt(k,zi.matrix);
+ }
+ zi.quaternion.identity();zi.rotation.set(0,0,0);zi.scale.set(1,1,1);
+ parent.add(rays);
+}
+let tailG=wt(body,0,.0,-1.43);
+makeFan(tailG,V(0,0,.06),u=>{
+ let scallop=.018*Math.cos((u+1)*Math.PI*5);
+ return V(0,u*.73,-.82+.23*Math.abs(u)**2+scallop);
+},11);
+
 let fins=[];
-let finMat=new xe.MeshStandardMaterial({color:3814200,roughness:.7,side:xe.DoubleSide,transparent:!0,opacity:.92});
-for(let s of[-1,1]){let f=wt(body,s*.92,-.18,.05);let pg=new xe.CircleGeometry(.55,18,0,ut);pg.scale(1,.62,1);let m=qt(f,pg,finMat);m.rotation.y=s*ut/2;m.rotation.x=-.2;fins.push({f,s})}
-let dg=new xe.CircleGeometry(.5,16,0,ut);dg.scale(.5,1,1);let dor=qt(body,dg,finMat,0,.86,-.35);dor.rotation.y=ut/2;dor.rotation.z=.3;
-let tailG=wt(body,0,.02,-1.22);let tgeo=new xe.CircleGeometry(.62,20,ut*.55,ut*.9);tgeo.scale(.7,1,1);let tm=qt(tailG,tgeo,finMat);tm.rotation.y=ut/2;tm.rotation.z=ut/2;
-let fr=new xe.InstancedMesh(new xe.ConeGeometry(.035,.2,5),finMat,26);
-for(let k=0;k<26;k++){let a=k/26*Gi;zi.position.set(Math.cos(a)*.98,-.62+Math.sin(a)*.12,Math.sin(k*2.3)*.9);zi.rotation.set(ut,0,Math.cos(a)*.6);zi.scale.setScalar(.7+(k%3)*.2);zi.updateMatrix();fr.setMatrixAt(k,zi.matrix)}
-body.add(fr);
+for(let s of[-1,1]){
+ let f=wt(body,s*.81,-.30,.28);
+ makeFan(f,V(0,0,0),u=>{
+  let spread=(u+1)*.5;
+  return V(s*(.49+.12*Math.sin(spread*Math.PI)),.16-spread*.52,-.20-.27*Math.sin(spread*Math.PI));
+ },9);
+ fins.push({f,s});
+}
+makeFan(body,V(0,.42,-.72),u=>V(0,.43+.40*Math.sin((u+1)*.5*Math.PI)+.03,-.43-(u+1)*.38),7);
+makeFan(body,V(0,-.34,-.78),u=>V(0,-.34-.29*Math.sin((u+1)*.5*Math.PI),-.55-(u+1)*.32),6);
+// Small dorsal spines.
+for(let k=0;k<3;k++){
+ let z=.05-k*.22;
+ tube(body,[V(0,.79-k*.055,z),V(0,1.00-k*.06,z-.09),V(0,1.08-k*.07,z-.20)],.016,rayMat);
+}
 return{g,body,jaw,lure,glow,glow2,fins,tailG}}
 
 var r7anglerSpots=[[905,-4.7,3.3],[1012,4.7,4.4],[1116,-4.7,3.8],[1214,4.7,3.2],[1292,-4.6,4.2]];
@@ -4892,11 +5105,11 @@ if(e.state==="lunge"||e.state==="hold"){let dx=e.tx-e.sx;face=Math.atan2(dx,6)*.
 m.body.rotation.y+=(face-m.body.rotation.y)*Math.min(1,dt*5);
 m.body.rotation.z=.06*fe(t*1.3);
 m.body.rotation.x=e.state==="lunge"?-.12*lunge:.03*fe(t*1.1);
-m.jaw.rotation.x=.42+(e.state==="warn"?.22*Math.min(1,e.st/1.15):0)+(e.state==="lunge"?.3:0);
+m.jaw.rotation.x=.025+.045*fe(t*2.2)+(e.state==="warn"?.13*Math.min(1,e.st/1.15):0)+(e.state==="lunge"?.16:0);
 m.tailG.rotation.y=(e.state==="lunge"?1.6:.55)*fe(t*(e.state==="lunge"?16:4.2));
-m.fins.forEach(({f,s})=>f.rotation.z=s*.45*fe(t*(e.state==="lunge"?12:3.4)));
+m.fins.forEach(({f,s})=>{let w=t*(e.state==="lunge"?12:3.4);f.rotation.z=s*.24*fe(w);f.rotation.y=s*.16*At(w*.8)});
 let flare=e.state==="warn"?.55+.45*fe(lt*18):e.state==="lunge"?.9:.35+.2*fe(lt*2.4);
-m.glow.material.opacity=flare;m.glow.scale.setScalar(2.2+flare*1.8);m.glow2.material.opacity=.6+flare*.4;
+m.glow.material.opacity=flare;m.glow.scale.setScalar(1.25+flare*1.15);m.glow2.material.opacity=.6+flare*.4;
 m.lure.material.emissiveIntensity=1.4+flare*2.2;
 }
 function r7sfx(kind){
