@@ -19,6 +19,14 @@ body{margin:0;background:#112344;color:white;font:600 15px system-ui;touch-actio
 @media(max-width:650px){#best{top:120px;left:5%;right:auto;color:#ffe39c;font-size:13px;background:#08183499;border:1px solid #ffffff44;border-radius:20px;padding:3px 10px;opacity:1}#power{top:92px;left:calc(5% + 78px);font-size:11px;padding:4px 10px}}
 @media(min-width:651px){#power{top:104px}}
 
+#hearts{white-space:nowrap}
+#hearts .h.half{color:transparent;background:linear-gradient(90deg,#ff6f7d 0%,#ff6f7d 50%,#ffffff59 50%,#ffffff59 100%);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 0 4px #ff5d6c88)}
+#hearts .killpips{display:inline-flex;align-items:center;gap:3px;margin-left:7px;padding-left:7px;border-left:1px solid #ffffff44;vertical-align:middle;letter-spacing:0}
+#hearts .pip{display:inline-block;width:5px;height:5px;border-radius:50%;background:#ffffff40}
+#hearts .pip.filled{background:#ff9aa4;box-shadow:0 0 4px #ff6f7d}
+#killreward{pointer-events:none;white-space:nowrap;background:#081834cc;border:1px solid #ff829699;border-radius:20px;padding:4px 10px;color:#ffd0d5;font-size:13px;line-height:1;letter-spacing:.3px;text-shadow:0 0 8px #ff5d6c88;z-index:2}
+#killreward[hidden]{display:none}
+@media(max-width:650px){#hearts .killpips{gap:2px;margin-left:4px;padding-left:5px}#hearts .pip{width:4px;height:4px}#killreward{font-size:11px}}
 </style><title>Kite-Fish</title>
 <link rel="canonical" href="https://seethesystems.com/kite-fish-kelp-dive/">
 <meta name="description" content="Steer the ivory-and-brass Kite-Fish through a kelp forest, a lantern reef, and the glowing deep in this playable 3D browser game by Virgil Renfroe. Collect pearl rings and stars. Built with Astra 6.3.">
@@ -4492,7 +4500,7 @@ let inv=lt<R6.invUntil&&!R6.over;ki.visible=!(inv&&Math.floor(lt*12)%2===0);
 let hf=lt-R6.hurtAt;r6flash.style.opacity=hf<.45?String(.55*(1-hf/.45)):0;
 let show=bn==="fly"||bn==="capture";
 r6hearts.hidden=!show||R6.over;r6best.hidden=!show||R6.over;
-r6hearts.innerHTML=[0,1,2].map(i=>'<span class="'+(i<R6.hearts?"h on":"h")+'">\u2665</span>').join("");
+r6hearts.innerHTML=[0,1,2].map(i=>'<span class="'+(R6.hearts>=i+1?"h on":R6.hearts>i?"h half":"h")+'">♥</span>').join("")+'<span class="killpips">'+[0,1,2,3,4].map(i=>'<span class="pip'+(i<R6.kills%5?" filled":"")+'"></span>').join("")+'</span>';r6hearts.title="Every 5 kills restores half a heart";
 r6saveBest();r6best.textContent="Best "+R6.best;
 if(R6.over){for(let h of[stageName,hud,meters])h.hidden=!0}
 }
@@ -5172,7 +5180,7 @@ R7.fx=R7.fx||[];R7.fx.push({p,parts,age:0})}
 function r7collect(it){it.got=lt;it.g.visible=!1;R7.pickups[it.type]++;
 let pos=it.g.position.clone();
 if(it.type==="glass"){uo+=R7_GLASS;pop.textContent="Sea glass  +"+R7_GLASS;Hc=lt+.9;r7sfx("glass");r7sparkle(pos,4518602,16)}
-else if(it.type==="heart"){if(R6.hearts<3){R6.hearts++;R7.heartsBack++;pop.textContent="Heart restored  \u2665";r7sparkle(pos,16738938,22)}else{uo+=R7_HEART;pop.textContent="Heart shell  +"+R7_HEART;r7sparkle(pos,16762572,18)}Hc=lt+1.1;r7sfx("heart")}
+else if(it.type==="heart"){if(R6.hearts<3){R6.hearts=Math.min(3,R6.hearts+1);R7.heartsBack++;pop.textContent="Heart restored  \u2665";r7sparkle(pos,16738938,22)}else{uo+=R7_HEART;pop.textContent="Heart shell  +"+R7_HEART;r7sparkle(pos,16762572,18)}Hc=lt+1.1;r7sfx("heart")}
 else{uo+=R7_POWER;R7.powerUntil=lt+R7_POWER_TIME;pop.textContent="Rapid pearls  +"+R7_POWER;Hc=lt+1.1;r7sfx("power");r7sparkle(pos,16763972,22)}
 r6saveBest()}
 
@@ -5204,6 +5212,33 @@ if(powered){let left=R7.powerUntil-lt;r7power.textContent="Rapid pearls  "+left.
 var r6stepBase=r6step;
 r6step=function(dt){r6stepBase(dt);r7step(dt)};
 
+/* ===== Kill reward: every 5 kills restores half a heart ===== */
+var r7reward=document.createElement("div");r7reward.id="killreward";r7reward.hidden=true;document.body.appendChild(r7reward);
+var r7rewardUntil=0;
+var r7rewardKillBase=r6kill;
+r6kill=function(e){
+ let before=R6.kills;r7rewardKillBase(e);
+ if(R6.kills>before&&!R6.over&&R6.kills%5===0){
+  if(R6.hearts<3){R6.hearts=Math.min(3,R6.hearts+.5);r7reward.textContent="+½ ♥";}
+  else{uo+=25;r7reward.textContent="5 kills  +25 points";r6saveBest();}
+  r7rewardUntil=lt+1.8;
+ }
+};
+var r7rewardResetBase=r6reset;
+r6reset=function(){r7rewardResetBase();r7rewardUntil=0;r7reward.hidden=true;};
+var r7rewardStepBase=r6step;
+r6step=function(dt){
+ r7rewardStepBase(dt);
+ let rect=r6hearts.getBoundingClientRect();
+ r7reward.hidden=r6hearts.hidden||lt>=r7rewardUntil;
+ if(!r7reward.hidden){
+  r7reward.style.left=(rect.right+7)+"px";
+  r7reward.style.top=rect.top+"px";
+  if(innerWidth<=650){r7reward.style.left="5%";r7reward.style.top="154px";}
+ }
+ if(innerWidth<=650&&!r7power.hidden&&!r6hearts.hidden)r7power.style.left=(rect.right+7)+"px";
+ else r7power.style.left="";
+};
 window.round7={state:()=>({power:Math.max(0,R7.powerUntil-lt),pickups:R7.pickups,heartsBack:R7.heartsBack,cool:R6_COOL,
 items:R7.items.map(it=>({type:it.type,d:it.d,x:it.x,y:+it.g.position.y.toFixed(2),got:it.got!=null,visible:it.g.visible})),
 anglers:R7.anglers.map(e=>({d:e.d,state:e.state,dead:e.dead!=null,visible:e.p.visible,x:+e.p.position.x.toFixed(2),y:+e.p.position.y.toFixed(2)})),
